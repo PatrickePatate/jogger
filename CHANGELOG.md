@@ -5,6 +5,10 @@ generated when the release is created (see [docs/RELEASING.md](docs/RELEASING.md
 
 ## Unreleased
 
+## 1.2.2 - 2026-12-06
+
+The agent no longer leaks a connection to the Docker engine on every heartbeat. On long-running workers the leak grew dockerd's memory without bound (about 190k open sockets after three weeks).
+
 ## 1.2.1 - 2026-11-13
 
 The sidebar is grouped (CI, Infrastructure, GitHub, Administration) and every entry has its own icon; the account menu icons match their entries.
