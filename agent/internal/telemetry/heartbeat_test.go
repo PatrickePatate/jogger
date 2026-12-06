@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -190,5 +191,41 @@ func TestLoopStopsOnPermanentError(t *testing.T) {
 		noSleep, nil)
 	if err != perm || n != 1 {
 		t.Errorf("err=%v n=%d", err, n)
+	}
+}
+
+// Each heartbeat calls DockerVersion; a connection it leaves open leaks one socket in dockerd every interval.
+func TestDockerVersionClosesConnection(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open atomic.Int32
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"Version":"29.1.3"}`)) }),
+		ConnState: func(_ net.Conn, s http.ConnState) {
+			switch s {
+			case http.StateNew:
+				open.Add(1)
+			case http.StateClosed, http.StateHijacked:
+				open.Add(-1)
+			}
+		},
+	}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	for range 5 {
+		if v, err := DockerVersion(context.Background(), socket); err != nil || v != "29.1.3" {
+			t.Fatalf("v=%q err=%v", v, err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for open.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := open.Load(); n != 0 {
+		t.Errorf("%d connections to the engine still open after 5 calls", n)
 	}
 }

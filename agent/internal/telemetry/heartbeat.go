@@ -184,7 +184,8 @@ func ParseCPUStat(r io.Reader) (busy, total uint64, ok bool) {
 func DockerVersion(ctx context.Context, socket string) (string, error) {
 	client := &http.Client{
 		Timeout: 3 * time.Second,
-		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		// A fresh transport per call would keep its idle keep-alive conn to the engine open forever: one leak per heartbeat.
+		Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		}},
 	}
